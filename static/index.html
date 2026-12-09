@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TraceWeave — offline trace analyzer</title>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<div class="bg-orb orb-a"></div>
+<div class="bg-orb orb-b"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#fbbf24"/></linearGradient></defs>
+      <rect x="4" y="4" width="24" height="24" rx="4" fill="none" stroke="url(#g)" stroke-width="2"/>
+      <path d="M8 16 L14 22 L24 10" fill="none" stroke="url(#g)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="brand-text">
+      <span class="brand-name">TraceWeave</span>
+      <span class="brand-sub">offline trace analyzer</span>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="waterfall">Waterfall</button>
+    <button class="tab" data-tab="bottlenecks">Bottlenecks</button>
+    <button class="tab" data-tab="counterfactual">What-if</button>
+    <button class="tab" data-tab="compare">Compare</button>
+    <button class="tab" data-tab="anomaly">Anomaly</button>
+  </nav>
+  <button id="themeToggle" class="icon-btn" aria-label="Toggle theme">◐</button>
+</header>
+
+<main class="main">
+  <section class="toolbar">
+    <button id="loadDemo" class="btn primary small">Load demo trace</button>
+    <button id="uploadBtn" class="btn small">Upload JSON</button>
+    <input type="file" id="fileInput" accept="application/json" hidden />
+    <span id="traceMeta" class="muted small"></span>
+  </section>
+  <textarea id="traceInput" class="textarea" spellcheck="false" placeholder="Paste a Jaeger/OTLP trace JSON here..."></textarea>
+  <button id="analyzeBtn" class="btn primary">Analyze</button>
+
+  <section class="panel active" id="panel-overview">
+    <div class="split">
+      <div class="card">
+        <div class="card-head"><h3>Summary</h3></div>
+        <div id="summary" class="summary"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Service graph</h3></div>
+        <svg id="serviceGraph" class="graph-svg" viewBox="0 0 600 300"></svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-waterfall">
+    <div class="card">
+      <div class="card-head"><h3>Waterfall (critical path highlighted)</h3></div>
+      <div id="waterfall" class="waterfall"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-bottlenecks">
+    <div class="card">
+      <div class="card-head"><h3>Top bottlenecks</h3></div>
+      <div id="bottleneckList" class="list"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-counterfactual">
+    <div class="card">
+      <div class="card-head"><h3>Counterfactual: what if a span were faster?</h3></div>
+      <div class="field-row">
+        <select id="cfSpan" class="select"></select>
+        <input id="cfDuration" type="number" class="input" placeholder="new duration (us)" />
+        <button id="runCf" class="btn primary small">simulate</button>
+      </div>
+      <div id="cfResult" class="cf-result"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-compare">
+    <div class="card">
+      <div class="card-head"><h3>Compare two traces</h3>
+        <div class="card-actions"><button id="swapCompare" class="btn small">swap</button></div>
+      </div>
+      <textarea id="traceB" class="textarea" spellcheck="false" placeholder="Paste second trace JSON..."></textarea>
+      <button id="compareBtn" class="btn primary small" style="margin-top:8px;">compare</button>
+      <div id="compareResult" class="list"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-anomaly">
+    <div class="card">
+      <div class="card-head"><h3>Anomaly detection across traces</h3></div>
+      <p class="muted small">Paste multiple traces (one JSON array) into the main input, or load demo. Runs z-score on total latency and per-span durations.</p>
+      <button id="runAnomaly" class="btn primary small">run</button>
+      <div id="anomalyResult" class="list"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>TraceWeave · offline · zero network · <kbd>Esc</kbd> clear</span>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
