@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s);
-const state = { trace: null, traceB: null, theme: localStorage.getItem('theme') || 'dark' };
+const state = { trace: null, traces: [], traceB: null, theme: localStorage.getItem('theme') || 'dark', zoom: 1 };
 document.documentElement.dataset.theme = state.theme;
 $('#themeToggle').addEventListener('click', () => {
   state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -11,6 +11,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   t.classList.add('active');
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.getElementById('panel-' + t.dataset.tab).classList.add('active');
+  if (t.dataset.tab === 'percentiles') renderPercentiles();
 }));
 
 async function api(path, body) {
@@ -32,23 +33,45 @@ $('#fileInput').addEventListener('change', (e) => {
   reader.onload = () => { $('#traceInput').value = reader.result; };
   reader.readAsText(f);
 });
+$('#uploadMultiBtn').addEventListener('click', () => $('#fileMultiInput').click());
+$('#fileMultiInput').addEventListener('change', (e) => {
+  const files = [...e.target.files];
+  if (!files.length) return;
+  const readers = files.map(f => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsText(f); }));
+  Promise.all(readers).then((texts) => {
+    const parsed = texts.map(t => { try { return JSON.parse(t); } catch (e) { return null; } }).filter(Boolean);
+    state.traces = parsed;
+    $('#traceInput').value = JSON.stringify(parsed.length === 1 ? parsed[0] : parsed, null, 2);
+    if (parsed.length) analyzeCurrent();
+  });
+});
+$('#exportBtn').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify({ trace: state.trace, traces: state.traces }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'traceweave-export.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+  $('#zoom').addEventListener('input', (e) => { state.zoom = parseFloat(e.target.value); if (state.trace && state.lastCp) renderWaterfall(state.trace, state.lastCp); });
 $('#analyzeBtn').addEventListener('click', analyzeCurrent);
 
 async function analyzeCurrent() {
   let trace;
   try { trace = JSON.parse($('#traceInput').value); } catch (e) { alert('Invalid JSON'); return; }
   state.trace = trace;
+  state.traces = [trace];
   const p = await api('/api/parse', { trace });
   if (p.error) { alert(p.error); return; }
   const t = p.traces[0];
   $('#traceMeta').textContent = `trace ${t.traceId} · ${t.spans.length} spans`;
   // summary
   const cp = await api('/api/criticalpath', { trace });
+  state.lastCp = cp;
   const sg = await api('/api/servicegraph', { trace });
   const bn = await api('/api/bottlenecks', { trace });
   renderSummary(t, cp, sg);
   renderServiceGraph(sg);
   renderWaterfall(t, cp);
+  attachSpanClick([...t.spans].sort((a, b) => a.startTime - b.startTime));
   renderBottlenecks(bn.items);
   populateCf(t.spans);
 }
@@ -117,8 +140,8 @@ function renderWaterfall(t, cp) {
   // sort by start time
   const sorted = [...spans].sort((a, b) => a.startTime - b.startTime);
   container.innerHTML = sorted.map(s => {
-    const left = ((s.startTime - minStart) / total) * 100;
-    const width = Math.max(1, (s.duration / total) * 100);
+    const left = ((s.startTime - minStart) / total) * 100 * state.zoom;
+    const width = Math.max(1, (s.duration / total) * 100 * state.zoom);
     const cls = cpSet.has(s.spanId) ? 'wf-bar cp' : 'wf-bar';
     return `<div class="wf-row">
       <div class="wf-label" title="${escapeHtml(s.serviceName)}::${escapeHtml(s.operationName)}">${escapeHtml(s.serviceName)}::${escapeHtml(s.operationName)}</div>
@@ -128,6 +151,25 @@ function renderWaterfall(t, cp) {
       </div>
     </div>`;
   }).join('');
+}
+
+function attachSpanClick(spans) {
+  const rows = document.querySelectorAll('.wf-row');
+  rows.forEach((row, i) => {
+    row.style.cursor = 'pointer';
+    row.addEventListener('click', () => {
+      const s = spans[i];
+      if (!s) return;
+      const detail = $('#spanDetail');
+      detail.style.display = 'block';
+      detail.innerHTML = `<strong>${escapeHtml(s.serviceName)}::${escapeHtml(s.operationName)}</strong><br>
+        spanId: ${escapeHtml(s.spanId)}<br>
+        parent: ${escapeHtml(s.parentSpanId || '(root)')}<br>
+        duration: ${fmt(s.duration)} · start: ${s.startTime}<br>
+        status: ${s.status}<br>
+        tags: ${escapeHtml(JSON.stringify(s.tags || {}))}`;
+    });
+  });
 }
 
 function renderBottlenecks(items) {
@@ -193,6 +235,17 @@ $('#runAnomaly').addEventListener('click', async () => {
   }
   $('#anomalyResult').innerHTML = html;
 });
+
+async function renderPercentiles() {
+  if (!state.traces.length) { $('#percentilesResult').innerHTML = '<div class="muted">Analyze traces first</div>'; return; }
+  const r = await api('/api/percentiles', { traces: state.traces });
+  if (r.error) { $('#percentilesResult').textContent = r.error; return; }
+  let html = `<div class="list-item"><div class="head"><span>Total latency (n=${r.count})</span><span>P50 ${fmt(r.total.p50)}</span></div><div>P95 ${fmt(r.total.p95)} · P99 ${fmt(r.total.p99)}</div></div>`;
+  for (const [svc, v] of Object.entries(r.byService)) {
+    html += `<div class="list-item"><div class="head"><span>${escapeHtml(svc)}</span><span>P50 ${fmt(v.p50)}</span></div><div>P95 ${fmt(v.p95)} · P99 ${fmt(v.p99)} · n=${v.count}</div></div>`;
+  }
+  $('#percentilesResult').innerHTML = html;
+}
 
 function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#traceInput').value = ''; } });

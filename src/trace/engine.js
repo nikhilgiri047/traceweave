@@ -10,12 +10,16 @@ export function parseTrace(input) {
     try { obj = JSON.parse(input); } catch (e) { return { error: 'invalid JSON: ' + e.message }; }
   }
   if (!obj) return { error: 'empty input' };
-  // Jaeger: { data: [ { traceID, spans: [...] } ] } or single trace object
   let traces = [];
-  if (Array.isArray(obj.data)) traces = obj.data;
-  else if (Array.isArray(obj)) traces = obj;
+  // Zipkin: array of spans with localEndpoint
+  if (Array.isArray(obj) && obj[0] && obj[0].localEndpoint) {
+    traces = [{ traceID: obj[0].traceId, spans: obj }];
+    // normalize zipkin handled in normalizeSpans via format flag
+  } else if (Array.isArray(obj.data)) traces = obj.data;
+  else if (Array.isArray(obj) && obj[0] && (obj[0].spans || obj[0].traceID || obj[0].traceId)) traces = obj;
   else if (obj.traceID || obj.traceId || obj.spans) traces = [obj];
   else if (obj.resourceSpans) traces = flattenOtlp(obj);
+  else if (obj.Traces) traces = flattenXRay(obj);
   else return { error: 'unrecognized trace format' };
 
   const out = [];
@@ -26,6 +30,37 @@ export function parseTrace(input) {
   }
   if (out.length === 0) return { error: 'no spans found' };
   return { traces: out };
+}
+
+function flattenXRay(obj) {
+  const out = [];
+  for (const tr of obj.Traces || []) {
+    const spans = [];
+    for (const seg of tr.Segments || []) {
+      let doc;
+      try { doc = typeof seg.Document === 'string' ? JSON.parse(seg.Document) : seg.Document; } catch (e) { doc = {}; }
+      flattenXRaySeg(doc, null, 'unknown', spans, tr.Id);
+    }
+    out.push({ traceID: tr.Id, spans });
+  }
+  return out;
+}
+function flattenXRaySeg(doc, parentId, defaultSvc, spans, traceId) {
+  const id = doc.id || Math.random().toString(36).slice(2);
+  const name = doc.name || 'segment';
+  const svc = doc.origin || defaultSvc;
+  const start = Math.round((doc.start_time || 0) * 1e6);
+  const end = Math.round((doc.end_time || doc.start_time || 0) * 1e6);
+  const dur = Math.max(0, end - start);
+  const tags = {};
+  if (doc.http) tags.http = doc.http;
+  if (doc.annotations) Object.assign(tags, doc.annotations);
+  if (doc.metadata) Object.assign(tags, doc.metadata);
+  const status = doc.fault || doc.error ? 'error' : 'ok';
+  spans.push({ __xray: true, id, traceId, name, serviceName: svc, parentId, startTime: start, duration: dur, tags, status });
+  for (const sub of (doc.subsegments || [])) {
+    flattenXRaySeg(sub, id, svc, spans, traceId);
+  }
 }
 
 function flattenOtlp(obj) {
@@ -43,6 +78,7 @@ function flattenOtlp(obj) {
 function normalizeSpans(t) {
   const raw = t.spans || [];
   const svcMap = new Map();
+  // zipkin process map not present; use localEndpoint
   // Jaeger process map
   if (t.processes) {
     for (const [k, v] of Object.entries(t.processes)) {
@@ -50,13 +86,40 @@ function normalizeSpans(t) {
     }
   }
   return raw.map(s => {
+    // Zipkin
+    if (s.localEndpoint) {
+      return {
+        traceId: s.traceId || t.traceID || t.traceId,
+        spanId: s.id,
+        parentSpanId: s.parentId || null,
+        operationName: s.name || 'op',
+        serviceName: s.localEndpoint.serviceName || 'unknown',
+        startTime: Number(s.timestamp || 0),
+        duration: Number(s.duration || 0),
+        tags: s.tags || {},
+        status: (s.tags && (s.tags.error || s.tags['otel.status_code'] === 'ERROR')) ? 'error' : 'ok',
+      };
+    }
+    // X-Ray normalized (already microseconds)
+    if (s.__xray) {
+      return {
+        traceId: s.traceId || t.traceID,
+        spanId: s.id,
+        parentSpanId: s.parentId || null,
+        operationName: s.name || 'op',
+        serviceName: s.serviceName || 'unknown',
+        startTime: Number(s.startTime || 0),
+        duration: Number(s.duration || 0),
+        tags: s.tags || {},
+        status: s.status || 'ok',
+      };
+    }
     const spanId = s.spanID || s.spanId || s.id;
     const parentSpanId = s.references?.find(r => r.refType === 'CHILD_OF')?.spanID
       || s.parentSpanId || s.parent_span_id || null;
     const startTime = Number(s.startTime || s.start_time_unix_nano / 1000 || s.startTimeUnixNano / 1000 || 0);
-    // normalize to microseconds
     let st = startTime;
-    if (st > 1e15) st = st / 1000; // ns -> us
+    if (st > 1e15) st = st / 1000;
     let dur = Number(s.duration || s.duration_nano / 1000 || s.durationNanos / 1000 || 0);
     if (dur > 1e12) dur = dur / 1000;
     const serviceName = s.__svc || svcMap.get(s.processID) || s.serviceName || s['service.name'] || 'unknown';
@@ -273,6 +336,30 @@ export function anomalyDetection(traces) {
     }
   }
   return { meanTotal: +mean.toFixed(1), sdTotal: +sd.toFixed(1), traces: results, spanAnomalies };
+}
+
+export function percentiles(traces) {
+  const totals = traces.map(t => criticalPath(t.spans).total).sort((a, b) => a - b);
+  const pct = (p) => {
+    if (totals.length === 0) return 0;
+    const idx = Math.ceil((p / 100) * totals.length) - 1;
+    return totals[Math.max(0, Math.min(totals.length - 1, idx))];
+  };
+  // per service durations
+  const svcMap = new Map();
+  for (const t of traces) {
+    for (const s of t.spans) {
+      if (!svcMap.has(s.serviceName)) svcMap.set(s.serviceName, []);
+      svcMap.get(s.serviceName).push(s.duration);
+    }
+  }
+  const byService = {};
+  for (const [svc, durs] of svcMap) {
+    const sorted = durs.slice().sort((a, b) => a - b);
+    const p = (x) => sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil((x / 100) * sorted.length) - 1))];
+    byService[svc] = { p50: p(50), p95: p(95), p99: p(99), count: sorted.length };
+  }
+  return { count: traces.length, total: { p50: pct(50), p95: pct(95), p99: pct(99) }, byService };
 }
 
 export function demoTrace() {

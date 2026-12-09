@@ -29,6 +29,7 @@
     <button class="tab" data-tab="counterfactual">What-if</button>
     <button class="tab" data-tab="compare">Compare</button>
     <button class="tab" data-tab="anomaly">Anomaly</button>
+    <button class="tab" data-tab="percentiles">Percentiles</button>
   </nav>
   <button id="themeToggle" class="icon-btn" aria-label="Toggle theme">◐</button>
 </header>
@@ -37,7 +38,10 @@
   <section class="toolbar">
     <button id="loadDemo" class="btn primary small">Load demo trace</button>
     <button id="uploadBtn" class="btn small">Upload JSON</button>
+    <button id="uploadMultiBtn" class="btn small">Upload multiple</button>
     <input type="file" id="fileInput" accept="application/json" hidden />
+    <input type="file" id="fileMultiInput" accept="application/json" multiple hidden />
+    <button id="exportBtn" class="btn small">Export JSON</button>
     <span id="traceMeta" class="muted small"></span>
   </section>
   <textarea id="traceInput" class="textarea" spellcheck="false" placeholder="Paste a Jaeger/OTLP trace JSON here..."></textarea>
@@ -58,8 +62,11 @@
 
   <section class="panel" id="panel-waterfall">
     <div class="card">
-      <div class="card-head"><h3>Waterfall (critical path highlighted)</h3></div>
+      <div class="card-head"><h3>Waterfall (critical path highlighted)</h3>
+        <div class="card-actions"><label class="muted small">zoom <input id="zoom" type="range" min="1" max="4" step="0.5" value="1" /></label></div>
+      </div>
       <div id="waterfall" class="waterfall"></div>
+      <div id="spanDetail" class="cf-result" style="margin-top:10px;display:none;"></div>
     </div>
   </section>
 
@@ -93,6 +100,12 @@
     </div>
   </section>
 
+  <section class="panel" id="panel-percentiles">
+    <div class="card">
+      <div class="card-head"><h3>Latency percentiles across traces</h3></div>
+      <div id="percentilesResult" class="list"></div>
+    </div>
+  </section>
   <section class="panel" id="panel-anomaly">
     <div class="card">
       <div class="card-head"><h3>Anomaly detection across traces</h3></div>

@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseTrace, criticalPath, serviceGraph, bottlenecks, counterfactual, compareTraces, anomalyDetection, demoTrace } from './trace/engine.js';
+import { parseTrace, criticalPath, serviceGraph, bottlenecks, counterfactual, compareTraces, anomalyDetection, demoTrace, percentiles } from './trace/engine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATIC = path.resolve(__dirname, '..', 'static');
@@ -76,6 +76,14 @@ export function createServer() {
         if (pa.error) return send(res, 200, pa);
         if (pb.error) return send(res, 200, pb);
         return send(res, 200, compareTraces(pa.traces[0], pb.traces[0]));
+      }
+      if (url === '/api/percentiles' && req.method === 'POST') {
+        const b = await readBody(req);
+        const traces = [];
+        const input = b.traces || (b.trace ? [b.trace] : []);
+        for (const t of input) { const p = parseTrace(t); if (!p.error) traces.push(p.traces[0]); }
+        if (traces.length === 0) return send(res, 200, { error: 'no traces' });
+        return send(res, 200, percentiles(traces));
       }
       if (url === '/api/anomaly' && req.method === 'POST') {
         const b = await readBody(req);

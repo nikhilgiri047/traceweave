@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrace, criticalPath, serviceGraph, bottlenecks, counterfactual, compareTraces, anomalyDetection, demoTrace } from '../src/trace/engine.js';
+import { parseTrace, criticalPath, serviceGraph, bottlenecks, counterfactual, compareTraces, anomalyDetection, demoTrace, percentiles } from '../src/trace/engine.js';
 
 const demo = demoTrace();
 
@@ -67,4 +67,17 @@ test('anomaly runs', () => {
   const r = anomalyDetection([demo, demo]);
   assert.ok(!r.error);
   assert.equal(r.traces.length, 2);
+});
+
+test('zipkin parse', () => {
+  const z = [{ traceId: 't', id: '1', name: 'op', timestamp: 1000, duration: 500, localEndpoint: { serviceName: 'svc' } }];
+  const p = parseTrace(z);
+  assert.ok(!p.error);
+  assert.equal(p.traces[0].spans[0].serviceName, 'svc');
+});
+
+test('percentiles', () => {
+  const r = percentiles([demoTrace(), demoTrace()]);
+  assert.equal(r.count, 2);
+  assert.ok(r.total.p50 > 0);
 });
