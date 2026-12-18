@@ -1,0 +1,4 @@
+# Logs and runtime artifacts
+*.log
+data/
+node_modules/
