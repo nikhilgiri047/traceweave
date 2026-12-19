@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TraceWeave - Critical Path Analyzer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .trace-link { cursor: pointer; }
+  </style>
+</head>
+<body class="bg-slate-900 text-white min-h-screen">
+  <nav class="bg-slate-800 border-b border-slate-700 px-6 py-4">
+    <div class="max-w-7xl mx-auto flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-bold bg-gradient-to-r from-cyan-400 to-teal-500 bg-clip-text text-transparent">TraceWeave</h1>
+        <p class="text-slate-400 text-sm">Critical Path Analysis</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <select class="text-sm bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded">Service</select>
+      </div>
+    </div>
+  </nav>
+
+  <main class="p-6">
+    <div class="max-w-7xl mx-auto">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+        <!-- Critical Path -->
+        <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+          <h3 class="text-lg font-bold text-cyan-400 mb-4">Critical Path</h3>
+          <div id="criticalPathChart" class="h-64 bg-slate-700 rounded-lg overflow-hidden"></div>
+          <p class="text-xs text-slate-500 mt-2">Longest dependency chain</p>
+        </div>
+
+        <!-- Bottleneck -->
+        <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+          <h3 class="text-lg font-bold text-cyan-400 mb-4">Bottleneck Detection</h3>
+          <div class="health-bar">
+            <div class="bg-red-500" style="width: 35%"></div>
+          </div>
+          <span class="text-xs text-red-400 block mt-1">35% bottleneck</span>
+        </div>
+
+        <!-- Service Dependency -->
+        <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+          <h3 class="text-lg font-bold text-cyan-400 mb-4">Service Dependency</h3>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div class="bg-slate-700 rounded p-2">Auth: 3 deps</div>
+            <div class="bg-slate-700 rounded p-2">DB: 5 deps</div>
+            <div class="bg-slate-700 rounded p-2">Cache: 2 deps</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-6">
+        <!-- Trace Comparison -->
+        <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+          <h3 class="text-lg font-bold text-cyan-400 mb-4">Trace Comparison</h3>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="bg-slate-700 rounded p-2">v1.0</div>
+            <div class="bg-slate-700 rounded p-2">v2.0</div>
+          </div>
+        </div>
+
+        <!-- Performance Budget -->
+        <div class="bg-slate-800 rounded-xl p-6 border border-slate-700">
+          <h3 class="text-lg font-bold text-cyan-400 mb-4">Performance Budget</h3>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="bg-slate-700 rounded p-2"><span class="text-slate-400">Max duration</span><span class="text-cyan-400">2s</span></div>
+            <div class="bg-slate-700 rounded p-2"><span class="text-slate-400">Max memory</span><span class="text-cyan-400">512MB</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bg-slate-100 text-xs text-slate-500 py-4 px-6 border-t border-slate-200">
+    <div class="max-w-7xl mx-auto">
+      <p>TraceWeave v1.0.0 · Critical path analysis · <a href="#" class="text-cyan-400 hover:underline">Compare traces</a></p>
+    </div>
+  </footer>
+
+  <script>
+    // Critical path chart
+    const tasks = [
+      { id: 'task1', name: 'Auth Service', duration: 100 },
+      { id: 'task2', name: 'DB Query', duration: 150 },
+      { id: 'task3', name: 'Cache Lookup', duration: 50 },
+      { id: 'task4', name: 'API Response', duration: 80 }
+    ];
+    const width = 500, height = 200;
+    const svg = d3.select('#criticalPathChart').append('svg').attr('width', width).attr('height', height);
+    const maxDuration = d3.max(tasks, d => d.duration);
+    const barWidth = width / tasks.length - 2;
+    const bars = svg.selectAll('rect').data(tasks).enter().append('rect')
+      .attr('x', (d, i) => i * (barWidth + 2) + 20).attr('y', height - d.duration / maxDuration * 150).attr('width', barWidth).attr('height', d => d.duration / maxDuration * 150).attr('fill', '#68d391');
+    const labels = svg.selectAll('text').data(tasks).enter().append('text')
+      .attr('x', (d, i) => i * (barWidth + 2) + 20).attr('y', height - d.duration / maxDuration * 150 - 5).attr('text-anchor', 'middle').attr('font-size', 10).attr('fill', 'white').text(d => d.name.substring(0, 8));
+  </script>
+</body>
+</html>
